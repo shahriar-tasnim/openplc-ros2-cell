@@ -178,9 +178,12 @@ class ModbusBridgeNode(Node):
 
         self.previous_commands = [False] * 8
 
-        # Exchange data ten times per second.
+        # Exchange data ten times per second by default.
+        # [experiment kit] exchange_period parameter (s); the bridge stays on wall clock.
+        self.declare_parameter('exchange_period', 0.1)
+        period = max(0.005, float(self.get_parameter('exchange_period').value))
         self.timer = self.create_timer(
-            0.1,
+            period,
             self.exchange_data,
         )
 

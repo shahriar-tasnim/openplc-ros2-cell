@@ -1,0 +1,6 @@
+run_id: baseline_01
+robot_speed_scale: 0.60
+conveyor_speed_mps: 0.50
+plc_robot_timeout_s: 30
+expected_parcels: 36
+run_type: baseline

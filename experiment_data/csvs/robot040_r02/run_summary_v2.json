@@ -1,0 +1,39 @@
+{
+  "bag": "experiment_data/robot040_r02",
+  "raw_active_part_messages": 36,
+  "unique_active_parts": 36,
+  "repeated_active_part_messages": 0,
+  "completed_unique_cycles": 36,
+  "accepted_cycles": 36,
+  "expected_parcels": 36,
+  "extra_robot_cycles_excluded": 0,
+  "faulted_parcels": 0,
+  "correct_commanded_destinations": 36,
+  "command_accuracy": 1.0,
+  "vision_confirmed_parcels": 35,
+  "vision_confirmation_rate": 0.9722222222222222,
+  "parcels_with_any_detector_output_in_pick_window": 36,
+  "parcels_with_any_matching_detector_output_in_pick_window": 36,
+  "fallback_reason_counts": {
+    "fallback_after_one_matching_detection": 1
+  },
+  "run_duration_s": 706.052544558,
+  "throughput_parcels_per_min": 3.0592623971806434,
+  "active_to_conveyor_run_mean_s": 2.226633870944444,
+  "active_to_conveyor_run_median_s": 1.2783202454999998,
+  "conveyor_run_to_part_at_pick_mean_s": 1.3666224626111112,
+  "conveyor_run_to_part_at_pick_median_s": 1.386975731,
+  "part_at_pick_to_sort_decision_mean_s": 0.3453791939722222,
+  "part_at_pick_to_sort_decision_median_s": 0.33634485199999997,
+  "busy_to_done_mean_s": 15.610409183222222,
+  "busy_to_done_median_s": 14.708559182999998,
+  "robot_status_counts": {
+    "BUSY": 36,
+    "PICK": 36,
+    "LIFT": 36,
+    "PLACE_AT": 36,
+    "PRE_PICK": 36,
+    "DONE": 36,
+    "IDLE": 36
+  }
+}

@@ -18,13 +18,16 @@ from ros_gz_interfaces.msg import Entity
 class ConveyorNode(Node):
     def __init__(self):
         super().__init__('conveyor_node')
+        # [experiment kit] belt speed and clock choice (defaults = original behaviour)
+        self.declare_parameter('speed', 0.50)
+        self.declare_parameter('sim_clock_timers', False)
         self.part_x = 0.45
         self.feed_y = -0.85
         self.pick_y = -0.20
         self.part_z = 0.44
-        self.speed = 0.50
+        self.speed = float(self.get_parameter('speed').value)
         self.dt = 0.05
-        self.last_update_time = time.monotonic()
+        self.last_update_time = self._now()
         self.current_y = self.feed_y
         #self.part_name = 'cube_0'
         self.part_name = None
@@ -45,6 +48,11 @@ class ConveyorNode(Node):
         self.get_logger().info(f'Conveyor initialized | feed y={self.feed_y} | pick y={self.pick_y}')
 
 
+    def _now(self):
+        if bool(self.get_parameter('sim_clock_timers').value):
+            return self.get_clock().now().nanoseconds * 1e-9
+        return time.monotonic()
+
     def active_cb(self, msg):
         self.part_name = msg.data
         self.current_y = self.feed_y
@@ -52,7 +60,7 @@ class ConveyorNode(Node):
         self.part_available = True
 
         # Prevent stopped/waiting time from becoming motion time
-        self.last_update_time = time.monotonic()
+        self.last_update_time = self._now()
 
         self.get_logger().info(
             f'New active part {self.part_name} | '
@@ -94,7 +102,7 @@ class ConveyorNode(Node):
        # self.set_part_pose()
         
     def update(self):
-        now = time.monotonic()
+        now = self._now()
         elapsed = now - self.last_update_time
         self.last_update_time = now
 

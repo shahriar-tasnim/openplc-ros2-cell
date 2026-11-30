@@ -40,6 +40,8 @@ setup(
             'gripper_follower = pick_place_cell_controller.gripper_follower:main',
             'label_detector = pick_place_cell_controller.label_detector:main',
             'sorter = pick_place_cell_controller.sorter:main',
+            'rtf_monitor = pick_place_cell_controller.rtf_monitor:main',
+            'ros_sequencer = pick_place_cell_controller.ros_sequencer:main',
         ],
     },
 )

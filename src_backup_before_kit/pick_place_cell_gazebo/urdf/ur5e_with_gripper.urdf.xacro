@@ -1,0 +1,140 @@
+<?xml version="1.0"?>
+<!-- UR5e + fixed vacuum cup tool. Preserves the ur_gz arm and 0.12 m TCP. -->
+<robot xmlns:xacro="http://wiki.ros.org/xacro" name="$(arg name)">
+
+  <xacro:arg name="name" default="ur"/>
+  <xacro:include filename="$(find ur_description)/urdf/ur_macro.xacro"/>
+  <xacro:include filename="$(find ur_simulation_gz)/urdf/ur_gz.ros2_control.xacro"/>
+
+  <xacro:arg name="ur_type" default="ur5e"/>
+  <xacro:arg name="tf_prefix" default=""/>
+  <xacro:arg name="joint_limit_params" default="$(find ur_description)/config/$(arg ur_type)/joint_limits.yaml"/>
+  <xacro:arg name="kinematics_params" default="$(find ur_description)/config/$(arg ur_type)/default_kinematics.yaml"/>
+  <xacro:arg name="physical_params" default="$(find ur_description)/config/$(arg ur_type)/physical_parameters.yaml"/>
+  <xacro:arg name="visual_params" default="$(find ur_description)/config/$(arg ur_type)/visual_parameters.yaml"/>
+  <xacro:arg name="transmission_hw_interface" default=""/>
+  <xacro:arg name="safety_limits" default="false"/>
+  <xacro:arg name="safety_pos_margin" default="0.15"/>
+  <xacro:arg name="safety_k_position" default="20"/>
+  <xacro:arg name="simulation_controllers" default=""/>
+  <xacro:arg name="ros_namespace" default=""/>
+
+  <link name="world"/>
+  <link name="ground_plane">
+    <visual><origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry><box size="5 5 0"/></geometry>
+      <material name="ground_white"><color rgba="1 1 1 0.5"/></material></visual>
+    <collision><origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry><box size="5 5 0"/></geometry></collision>
+  </link>
+  <joint name="ground_plane_joint" type="fixed">
+    <origin xyz="0 0 -0.01" rpy="0 0 0"/>
+    <parent link="world"/><child link="ground_plane"/>
+  </joint>
+
+  <!-- the UR5e arm -->
+  <xacro:ur_robot
+    name="$(arg name)"
+    tf_prefix="$(arg tf_prefix)"
+    parent="world"
+    joint_limits_parameters_file="$(arg joint_limit_params)"
+    kinematics_parameters_file="$(arg kinematics_params)"
+    physical_parameters_file="$(arg physical_params)"
+    visual_parameters_file="$(arg visual_params)"
+    safety_limits="$(arg safety_limits)"
+    safety_pos_margin="$(arg safety_pos_margin)"
+    safety_k_position="$(arg safety_k_position)"
+    force_abs_paths="true">
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </xacro:ur_robot>
+
+<!-- ================= FIXED VACUUM SUCTION TOOL =================
+     Visual suction cup, no moving finger joints.  The lip ends at
+     tool0 +0.120 m along local Z, matching the current 0.12 m tool
+     extension assumed by the existing baked pick/place poses.
+     Attachment is commanded by grasp_manager.py, not by URDF physics. -->
+<link name="gripper_base">
+  <visual>
+    <origin xyz="0 0 0.0225"/>
+    <geometry><box size="0.070 0.070 0.045"/></geometry>
+    <material name="vacuum_housing"><color rgba="0.14 0.17 0.20 1"/></material>
+  </visual>
+  <collision>
+    <origin xyz="0 0 0.0225"/>
+    <geometry><box size="0.070 0.070 0.045"/></geometry>
+  </collision>
+  <inertial>
+    <mass value="0.25"/>
+    <inertia ixx="1e-4" ixy="0" ixz="0" iyy="1e-4" iyz="0" izz="1e-4"/>
+  </inertial>
+</link>
+<joint name="flange_to_gripper" type="fixed">
+  <parent link="tool0"/>
+  <child link="gripper_base"/>
+  <origin xyz="0 0 0" rpy="0 0 0"/>
+</joint>
+
+<link name="vacuum_nozzle">
+  <visual>
+    <origin xyz="0 0 0.073"/>
+    <geometry><cylinder radius="0.013" length="0.056"/></geometry>
+    <material name="nozzle_metal"><color rgba="0.70 0.73 0.76 1"/></material>
+  </visual>
+  <collision>
+    <origin xyz="0 0 0.073"/>
+    <geometry><cylinder radius="0.013" length="0.056"/></geometry>
+  </collision>
+  <inertial>
+    <mass value="0.04"/>
+    <inertia ixx="1e-5" ixy="0" ixz="0" iyy="1e-5" iyz="0" izz="1e-5"/>
+  </inertial>
+</link>
+<joint name="gripper_to_nozzle" type="fixed">
+  <parent link="gripper_base"/>
+  <child link="vacuum_nozzle"/>
+  <origin xyz="0 0 0" rpy="0 0 0"/>
+</joint>
+
+<link name="vacuum_cup">
+  <visual>
+    <origin xyz="0 0 0.110"/>
+    <geometry><cylinder radius="0.034" length="0.020"/></geometry>
+    <material name="cup_rubber"><color rgba="0.07 0.08 0.10 1"/></material>
+  </visual>
+  <!-- No cup collision for stage one: simulated attachment is logical.
+       Adding seal contact/collision requires recalibrating pick clearance. -->
+  <inertial>
+    <mass value="0.02"/>
+    <inertia ixx="1e-5" ixy="0" ixz="0" iyy="1e-5" iyz="0" izz="1e-5"/>
+  </inertial>
+</link>
+<joint name="nozzle_to_cup" type="fixed">
+  <parent link="vacuum_nozzle"/>
+  <child link="vacuum_cup"/>
+  <origin xyz="0 0 0" rpy="0 0 0"/>
+</joint>
+
+<gazebo reference="gripper_base">
+  <material>Gazebo/DarkGrey</material>
+</gazebo>
+<gazebo reference="vacuum_nozzle">
+  <material>Gazebo/Grey</material>
+</gazebo>
+<gazebo reference="vacuum_cup">
+  <material>Gazebo/Black</material>
+</gazebo>
+
+  <!-- gz_ros2_control plugin (same as ur_gz) -->
+  <gazebo reference="world"></gazebo>
+  <gazebo>
+    <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+      <parameters>$(arg simulation_controllers)</parameters>
+      <ros><namespace>$(arg ros_namespace)</namespace></ros>
+    </plugin>
+  </gazebo>
+
+  <xacro:ur_ros2_control
+    name="$(arg name)"
+    tf_prefix="$(arg tf_prefix)"
+    transmission_hw_interface="$(arg transmission_hw_interface)"/>
+</robot>

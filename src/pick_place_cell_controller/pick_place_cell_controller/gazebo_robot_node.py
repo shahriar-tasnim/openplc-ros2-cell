@@ -50,6 +50,10 @@ class GazeboRobotNode(Node):
         self.done_pub = self.create_publisher(Bool, '/cell/robot_done', 10)
         self.fault_pub = self.create_publisher(Bool, '/cell/robot_fault', 10)
         self.status_pub = self.create_publisher(String, '/cell/robot_status', 10)
+        self.vacuum_pub = self.create_publisher(
+            Bool, '/cell/vacuum_enable', 10)
+        self.create_subscription(
+            Bool, '/cell/vacuum_attached', self.vacuum_callback, 10)
 
         self.robot_home = True
         self.robot_busy = False
@@ -59,6 +63,10 @@ class GazeboRobotNode(Node):
         self.sequence_running = False
         self.sequence_index = 0
         self.done_until = 0.0
+        self.vacuum_desired = False
+        self.vacuum_attached = False
+        self.waiting_for_vacuum = None
+        self.vacuum_deadline = 0.0
 
         self.destination = 'REJECT'
         self.cycle_dest = 'REJECT'
@@ -77,10 +85,16 @@ class GazeboRobotNode(Node):
         # One live speed control for the complete cell.  A change made with
         # `ros2 param set /gazebo_robot speed_scale ...` is used when the next
         # parcel cycle is planned; an already-running cycle is not retimed.
+        self.declare_parameter('vacuum_timeout', 3.0)
         self.declare_parameter('speed_scale', DEFAULT_SPEED_SCALE)
         self.declare_parameter('min_move_time', DEFAULT_MIN_MOVE_TIME)
         self.declare_parameter('trajectory_margin',
                                DEFAULT_TRAJECTORY_MARGIN)
+        # [experiment kit] length of the RobotDone pulse (was hard-coded 1.0 s)
+        self.declare_parameter('done_hold', 1.0)
+        # [experiment kit] True: vacuum timeout and done hold use the node clock
+        # (simulation time when the node runs with use_sim_time:=true)
+        self.declare_parameter('sim_clock_timers', False)
 
         self.create_timer(0.1, self.publish_feedback)
         self.publish_status('IDLE')
@@ -209,6 +223,10 @@ class GazeboRobotNode(Node):
             self.set_fault('joint_trajectory_controller unavailable')
             return
 
+        if self.vacuum_attached:
+            self.set_fault('Cannot start: previous parcel is still attached')
+            return
+
         self.pending_start = False
         self.cycle_dest = self.destination
         self.sequence = self.build_sequence()
@@ -259,15 +277,52 @@ class GazeboRobotNode(Node):
             self.set_fault(f'Controller error {result.error_code}: '
                            f'{result.error_string}')
             return
+        pose_name = self.sequence[self.sequence_index][0]
+        if pose_name == 'PICK':
+            self.command_vacuum(True)
+            return  # Wait for attachment BEFORE lifting.
+        if pose_name == 'PLACE_AT':
+            self.command_vacuum(False)
+            return  # Wait for confirmed release BEFORE moving away.
+        self.sequence_index += 1
+        self.send_current_pose()
+
+    def command_vacuum(self, enabled):
+        self.vacuum_desired = bool(enabled)
+        self.waiting_for_vacuum = 'attach' if enabled else 'release'
+        timeout = max(0.1, float(
+            self.get_parameter('vacuum_timeout').value))
+        self.vacuum_deadline = self._now() + timeout
+        self.vacuum_pub.publish(Bool(data=self.vacuum_desired))
+        self.get_logger().info(
+            f'Vacuum {"ON" if enabled else "OFF"}: awaiting '
+            f'{self.waiting_for_vacuum} acknowledgement')
+
+    def vacuum_callback(self, msg):
+        self.vacuum_attached = bool(msg.data)
+        if not self.sequence_running or self.waiting_for_vacuum is None:
+            return
+        if self.waiting_for_vacuum == 'attach' and not self.vacuum_attached:
+            return
+        if self.waiting_for_vacuum == 'release' and self.vacuum_attached:
+            return
+        state = self.waiting_for_vacuum
+        self.waiting_for_vacuum = None
+        self.get_logger().info(f'Vacuum {state} confirmed')
         self.sequence_index += 1
         self.send_current_pose()
 
     def complete_sequence(self):
+        if self.vacuum_attached or self.waiting_for_vacuum:
+            self.set_fault('Cannot complete: vacuum not released')
+            return
+        self.vacuum_desired = False
         self.sequence_running = False
         self.robot_busy = False
         self.robot_home = True
         self.robot_done = True
-        self.done_until = time.monotonic() + 1.0
+        self.done_until = self._now() + max(
+            0.0, float(self.get_parameter('done_hold').value))
 
         # Consume the decision.  The next PLC RobotStart cannot use this
         # parcel's route; a fresh ArUco decision is required.
@@ -301,6 +356,9 @@ class GazeboRobotNode(Node):
             self.get_logger().info('Robot fault reset')
 
     def set_fault(self, reason):
+        self.waiting_for_vacuum = None
+        # Maintain existing vacuum state on fault; an unexpected drop is worse
+        # than requiring operator intervention. Simulation only, not safety IO.
         self.sequence_running = False
         self.robot_busy = False
         self.robot_done = False
@@ -311,7 +369,13 @@ class GazeboRobotNode(Node):
         self.get_logger().error(f'Robot FAULT: {reason}')
 
     def publish_feedback(self):
-        if self.robot_done and time.monotonic() >= self.done_until:
+        # Re-publish the commanded state to survive startup/topic ordering.
+        self.vacuum_pub.publish(Bool(data=self.vacuum_desired))
+        if (self.sequence_running and self.waiting_for_vacuum
+                and self._now() >= self.vacuum_deadline):
+            phase = self.waiting_for_vacuum
+            self.set_fault(f'Vacuum {phase} not confirmed before timeout')
+        if self.robot_done and self._now() >= self.done_until:
             self.robot_done = False
             if not self.robot_fault:
                 self.publish_status('IDLE')
@@ -322,6 +386,12 @@ class GazeboRobotNode(Node):
 
     def publish_status(self, status):
         self.status_pub.publish(String(data=status))
+
+    def _now(self):
+        """Seconds on the clock used for the done hold and vacuum timeout."""
+        if bool(self.get_parameter('sim_clock_timers').value):
+            return self.get_clock().now().nanoseconds * 1e-9
+        return time.monotonic()
 
 
 def main(args=None):

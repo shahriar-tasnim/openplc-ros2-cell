@@ -1,6 +1,5 @@
 <?xml version="1.0"?>
-<!-- UR5e + rigid parallel-jaw gripper. Wraps the official ur_gz setup and
-     adds the gripper as fixed links on tool0 (no follower, no lag). -->
+<!-- UR5e + fixed vacuum cup tool. Preserves the ur_gz arm and 0.12 m TCP. -->
 <robot xmlns:xacro="http://wiki.ros.org/xacro" name="$(arg name)">
 
   <xacro:arg name="name" default="ur"/>
@@ -49,53 +48,81 @@
     <origin xyz="0 0 0" rpy="0 0 0"/>
   </xacro:ur_robot>
 
-  <!-- ================= RIGID PARALLEL-JAW GRIPPER ==================
-       Fixed to tool0. Fingertips ~0.12 m below the flange, matching the
-       tool-extended baked poses. Purely mechanical (no gripper joints). -->
-  <link name="gripper_base">
-    <visual><origin xyz="0 0 0.025"/>
-      <geometry><box size="0.075 0.075 0.05"/></geometry>
-      <material name="grip_dark"><color rgba="0.12 0.12 0.14 1"/></material></visual>
-    <collision><origin xyz="0 0 0.025"/>
-      <geometry><box size="0.075 0.075 0.05"/></geometry></collision>
-    <inertial><mass value="0.3"/>
-      <inertia ixx="1e-4" ixy="0" ixz="0" iyy="1e-4" iyz="0" izz="1e-4"/></inertial>
-  </link>
-  <joint name="flange_to_gripper" type="fixed">
-    <parent link="tool0"/><child link="gripper_base"/>
-    <origin xyz="0 0 0" rpy="0 0 0"/>
-  </joint>
+<!-- ================= FIXED VACUUM SUCTION TOOL =================
+     Visual suction cup, no moving finger joints.  The lip ends at
+     tool0 +0.120 m along local Z, matching the current 0.12 m tool
+     extension assumed by the existing baked pick/place poses.
+     Attachment is commanded by grasp_manager.py, not by URDF physics. -->
+<link name="gripper_base">
+  <visual>
+    <origin xyz="0 0 0.0225"/>
+    <geometry><box size="0.070 0.070 0.045"/></geometry>
+    <material name="vacuum_housing"><color rgba="0.14 0.17 0.20 1"/></material>
+  </visual>
+  <collision>
+    <origin xyz="0 0 0.0225"/>
+    <geometry><box size="0.070 0.070 0.045"/></geometry>
+  </collision>
+  <inertial>
+    <mass value="0.25"/>
+    <inertia ixx="1e-4" ixy="0" ixz="0" iyy="1e-4" iyz="0" izz="1e-4"/>
+  </inertial>
+</link>
+<joint name="flange_to_gripper" type="fixed">
+  <parent link="tool0"/>
+  <child link="gripper_base"/>
+  <origin xyz="0 0 0" rpy="0 0 0"/>
+</joint>
 
-  <link name="left_finger">
-    <visual><origin xyz="0 0.05 0.085"/>
-      <geometry><box size="0.02 0.015 0.08"/></geometry>
-      <material name="grip_metal"><color rgba="0.55 0.57 0.6 1"/></material></visual>
-    <collision><origin xyz="0 0.05 0.085"/>
-      <geometry><box size="0.02 0.015 0.08"/></geometry></collision>
-    <inertial><mass value="0.05"/>
-      <inertia ixx="1e-5" ixy="0" ixz="0" iyy="1e-5" iyz="0" izz="1e-5"/></inertial>
-  </link>
-  <joint name="gripper_left_joint" type="fixed">
-    <parent link="gripper_base"/><child link="left_finger"/><origin xyz="0 0 0"/>
-  </joint>
+<link name="vacuum_nozzle">
+  <visual>
+    <origin xyz="0 0 0.073"/>
+    <geometry><cylinder radius="0.013" length="0.056"/></geometry>
+    <material name="nozzle_metal"><color rgba="0.70 0.73 0.76 1"/></material>
+  </visual>
+  <collision>
+    <origin xyz="0 0 0.073"/>
+    <geometry><cylinder radius="0.013" length="0.056"/></geometry>
+  </collision>
+  <inertial>
+    <mass value="0.04"/>
+    <inertia ixx="1e-5" ixy="0" ixz="0" iyy="1e-5" iyz="0" izz="1e-5"/>
+  </inertial>
+</link>
+<joint name="gripper_to_nozzle" type="fixed">
+  <parent link="gripper_base"/>
+  <child link="vacuum_nozzle"/>
+  <origin xyz="0 0 0" rpy="0 0 0"/>
+</joint>
 
-  <link name="right_finger">
-    <visual><origin xyz="0 -0.05 0.085"/>
-      <geometry><box size="0.02 0.015 0.08"/></geometry>
-      <material name="grip_metal2"><color rgba="0.55 0.57 0.6 1"/></material></visual>
-    <collision><origin xyz="0 -0.05 0.085"/>
-      <geometry><box size="0.02 0.015 0.08"/></geometry></collision>
-    <inertial><mass value="0.05"/>
-      <inertia ixx="1e-5" ixy="0" ixz="0" iyy="1e-5" iyz="0" izz="1e-5"/></inertial>
-  </link>
-  <joint name="gripper_right_joint" type="fixed">
-    <parent link="gripper_base"/><child link="right_finger"/><origin xyz="0 0 0"/>
-  </joint>
+<link name="vacuum_cup">
+  <visual>
+    <origin xyz="0 0 0.110"/>
+    <geometry><cylinder radius="0.034" length="0.020"/></geometry>
+    <material name="cup_rubber"><color rgba="0.07 0.08 0.10 1"/></material>
+  </visual>
+  <!-- No cup collision for stage one: simulated attachment is logical.
+       Adding seal contact/collision requires recalibrating pick clearance. -->
+  <inertial>
+    <mass value="0.02"/>
+    <inertia ixx="1e-5" ixy="0" ixz="0" iyy="1e-5" iyz="0" izz="1e-5"/>
+  </inertial>
+</link>
+<joint name="nozzle_to_cup" type="fixed">
+  <parent link="vacuum_nozzle"/>
+  <child link="vacuum_cup"/>
+  <origin xyz="0 0 0" rpy="0 0 0"/>
+</joint>
 
-  <!-- gazebo colors for the gripper links -->
-  <gazebo reference="gripper_base"><visual><material><diffuse>0.12 0.12 0.14 1</diffuse></material></visual></gazebo>
-  <gazebo reference="left_finger"><visual><material><diffuse>0.55 0.57 0.6 1</diffuse></material></visual></gazebo>
-  <gazebo reference="right_finger"><visual><material><diffuse>0.55 0.57 0.6 1</diffuse></material></visual></gazebo>
+<gazebo reference="gripper_base">
+  <material>Gazebo/DarkGrey</material>
+</gazebo>
+<gazebo reference="vacuum_nozzle">
+  <material>Gazebo/Grey</material>
+</gazebo>
+<gazebo reference="vacuum_cup">
+  <material>Gazebo/Black</material>
+</gazebo>
 
   <!-- gz_ros2_control plugin (same as ur_gz) -->
   <gazebo reference="world"></gazebo>

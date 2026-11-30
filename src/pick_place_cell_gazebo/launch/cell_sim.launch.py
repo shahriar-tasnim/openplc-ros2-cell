@@ -3,10 +3,12 @@ import os
 from ament_index_python.packages import get_package_share_directory
 
 from launch import LaunchDescription
-from launch.actions import IncludeLaunchDescription, RegisterEventHandler
+from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
+                            OpaqueFunction, RegisterEventHandler)
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import Command, FindExecutable, PathJoinSubstitution
+from launch.substitutions import (Command, FindExecutable, LaunchConfiguration,
+                                  PathJoinSubstitution)
 
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
@@ -51,13 +53,23 @@ def generate_launch_description():
     )
 
     # ---- Gazebo with your world ----------------------------------------
-    gazebo = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(
-                get_package_share_directory('ros_gz_sim'),
-                'launch', 'gz_sim.launch.py')),
-        launch_arguments={'gz_args': '-r ' + world_file}.items(),
-    )
+    # [experiment kit] world:=<path> loads a modified copy of the world (camera
+    # rate, target RTF); headless:=true runs the server only, with EGL rendering
+    # for the camera, which usually raises the achievable real-time factor.
+    def gazebo_action(context):
+        world = LaunchConfiguration('world').perform(context) or world_file
+        headless = LaunchConfiguration('headless').perform(context).lower() in (
+            'true', '1', 'yes')
+        gz_args = ('-s -r --headless-rendering ' if headless else '-r ') + world
+        return [IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(
+                    get_package_share_directory('ros_gz_sim'),
+                    'launch', 'gz_sim.launch.py')),
+            launch_arguments={'gz_args': gz_args}.items(),
+        )]
+
+    gazebo = OpaqueFunction(function=gazebo_action)
 
     # ---- spawn the UR5e at the origin (reach-verified base) ------------
     spawn_robot = Node(
@@ -109,6 +121,10 @@ def generate_launch_description():
     )
 
     return LaunchDescription([
+        DeclareLaunchArgument('world', default_value='',
+                              description='World SDF; empty = installed cell_world.sdf'),
+        DeclareLaunchArgument('headless', default_value='false',
+                              description='true = Gazebo server only (no GUI)'),
         robot_state_publisher,
         gazebo,
         spawn_robot,

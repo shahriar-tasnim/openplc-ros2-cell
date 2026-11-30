@@ -1,0 +1,1196 @@
+<?xml version="1.0" ?>
+<!--
+  UR5e pick-and-place cell world.
+  Layout (verified reachable, 0.00 mm):
+    UR5e base : origin, on a 0.40 m pedestal  -> base at z=0.40
+    Pick      : (0.45, -0.20), conveyor top ~0.40, cube center z=0.56
+    Tower     : (0.45,  0.20), on a 0.40 m table, 3x3 x 4 layers
+  World MUST stay named 'cell_world' (the set_pose bridge uses
+  /world/cell_world/set_pose).
+-->
+<sdf version="1.9">
+  <world name="cell_world">
+
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+    <plugin filename="gz-sim-physics-system"
+            name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system"
+            name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system"
+            name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-sensors-system"
+            name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>1 1 1 1</diffuse>
+      <specular>0.5 0.5 0.5 1</specular>
+      <direction>-0.4 0.3 -1</direction>
+    </light>
+
+    <!-- ground -->
+    <model name="factory_floor">
+      <static>true</static>
+      <link name="link">
+        <collision name="c"><geometry><plane><normal>0 0 1</normal>
+          <size>10 10</size></plane></geometry></collision>
+        <visual name="v"><geometry><plane><normal>0 0 1</normal>
+          <size>10 10</size></plane></geometry>
+          <material><diffuse>0.7 0.7 0.7 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <!-- ARM PEDESTAL: 0.40 m tall box under the UR5e at origin -->
+    <model name="arm_pedestal">
+      <static>true</static>
+      <pose>0 0 0.20 0 0 0</pose>   <!-- center at 0.20 => top at 0.40 -->
+      <link name="link">
+        <collision name="c"><geometry><box><size>0.30 0.30 0.40</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.30 0.30 0.40</size></box></geometry>
+          <material><diffuse>0.25 0.28 0.32 1</diffuse></material></visual>
+      </link>
+    </model>
+
+<!-- DETAILED CONVEYOR (static prop; part slides via set_pose).
+         Belt top surface at z=0.40, runs along -Y to pick (0.45,-0.20).
+         Same envelope as the plain box so pick geometry is unchanged. -->
+    <model name="conveyor">
+      <static>true</static>
+      <pose>0.45 -0.55 0 0 0 0</pose>
+      <link name="link">
+
+        <!-- rubber belt surface (thin dark top at z~0.40) -->
+        <visual name="belt">
+          <pose>0 0 0.385 0 0 0</pose>
+          <geometry><box><size>0.28 0.90 0.03</size></box></geometry>
+          <material><diffuse>0.08 0.08 0.09 1</diffuse>
+            <specular>0.2 0.2 0.2 1</specular></material>
+        </visual>
+
+        <!-- metal side rails (left / right along the run) -->
+        <visual name="rail_left">
+          <pose>0.145 0 0.34 0 0 0</pose>
+          <geometry><box><size>0.02 0.92 0.10</size></box></geometry>
+          <material><diffuse>0.55 0.57 0.60 1</diffuse>
+            <specular>0.6 0.6 0.6 1</specular></material>
+        </visual>
+        <visual name="rail_right">
+          <pose>-0.145 0 0.34 0 0 0</pose>
+          <geometry><box><size>0.02 0.92 0.10</size></box></geometry>
+          <material><diffuse>0.55 0.57 0.60 1</diffuse>
+            <specular>0.6 0.6 0.6 1</specular></material>
+        </visual>
+
+        <!-- end rollers (cylinders across the belt at each end) -->
+        <visual name="roller_front">
+          <pose>0 0.45 0.37 1.5708 0 0</pose>
+          <geometry><cylinder><radius>0.04</radius><length>0.28</length></cylinder></geometry>
+          <material><diffuse>0.3 0.3 0.33 1</diffuse></material>
+        </visual>
+        <visual name="roller_back">
+          <pose>0 -0.45 0.37 1.5708 0 0</pose>
+          <geometry><cylinder><radius>0.04</radius><length>0.28</length></cylinder></geometry>
+          <material><diffuse>0.3 0.3 0.33 1</diffuse></material>
+        </visual>
+
+        <!-- support legs (4) -->
+        <visual name="leg_1"><pose>0.12 0.40 0.17 0 0 0</pose>
+          <geometry><box><size>0.03 0.03 0.34</size></box></geometry>
+          <material><diffuse>0.2 0.2 0.22 1</diffuse></material></visual>
+        <visual name="leg_2"><pose>-0.12 0.40 0.17 0 0 0</pose>
+          <geometry><box><size>0.03 0.03 0.34</size></box></geometry>
+          <material><diffuse>0.2 0.2 0.22 1</diffuse></material></visual>
+        <visual name="leg_3"><pose>0.12 -0.40 0.17 0 0 0</pose>
+          <geometry><box><size>0.03 0.03 0.34</size></box></geometry>
+          <material><diffuse>0.2 0.2 0.22 1</diffuse></material></visual>
+        <visual name="leg_4"><pose>-0.12 -0.40 0.17 0 0 0</pose>
+          <geometry><box><size>0.03 0.03 0.34</size></box></geometry>
+          <material><diffuse>0.2 0.2 0.22 1</diffuse></material></visual>
+
+        <!-- single simple collision block (part rests on belt top) -->
+        <collision name="c">
+          <pose>0 0 0.35 0 0 0</pose>
+          <geometry><box><size>0.28 0.90 0.10</size></box></geometry>
+        </collision>
+      </link>
+    </model>
+
+    <!-- TOWER TABLE: 0.40 m table under the stacking area (0.45, 0.20) -->
+
+    <!-- initial single part (for the arm-motion / grasp test before the
+         spawner is added). Sits on the conveyor at the pick point. -->
+
+    <!-- VISUAL parallel-jaw gripper. Spawned here; gripper_follower node
+         glues it to tool0. Starts near the arm flange. -->
+    <model name="gripper">
+      <pose>0 0 1.0 0 0 0</pose>
+      <link name="link">
+        <!-- gripper body -->
+        <visual name="body">
+          <pose>0 0 0.025 0 0 0</pose>
+          <geometry><box><size>0.07 0.07 0.05</size></box></geometry>
+          <material><diffuse>0.15 0.15 0.17 1</diffuse></material>
+        </visual>
+        <!-- left finger -->
+        <visual name="finger_l">
+          <pose>0 0.028 0.085 0 0 0</pose>
+          <geometry><box><size>0.02 0.015 0.07</size></box></geometry>
+          <material><diffuse>0.55 0.57 0.6 1</diffuse></material>
+        </visual>
+        <!-- right finger -->
+        <visual name="finger_r">
+          <pose>0 -0.028 0.085 0 0 0</pose>
+          <geometry><box><size>0.02 0.015 0.07</size></box></geometry>
+          <material><diffuse>0.55 0.57 0.6 1</diffuse></material>
+        </visual>
+        <inertial><mass>0.001</mass>
+          <inertia><ixx>1e-6</ixx><iyy>1e-6</iyy><izz>1e-6</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+      </link>
+      <!-- no gravity: it's kinematically driven by the follower -->
+      <static>false</static>
+    </model>
+
+    
+    <model name="cube_0">
+      <pose>2.0 -1.6 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_0.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_1">
+      <pose>2.16 -1.6 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_1.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_2">
+      <pose>2.32 -1.6 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_2.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_3">
+      <pose>2.48 -1.6 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_3.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_4">
+      <pose>2.64 -1.6 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_4.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_5">
+      <pose>2.8 -1.6 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_5.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_6">
+      <pose>2.0 -1.44 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_6.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_7">
+      <pose>2.16 -1.44 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_7.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_8">
+      <pose>2.32 -1.44 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_8.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_9">
+      <pose>2.48 -1.44 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_9.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_10">
+      <pose>2.64 -1.44 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_10.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_11">
+      <pose>2.8 -1.44 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_11.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_12">
+      <pose>2.0 -1.28 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_12.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_13">
+      <pose>2.16 -1.28 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_13.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_14">
+      <pose>2.32 -1.28 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_14.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_15">
+      <pose>2.48 -1.28 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_15.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_16">
+      <pose>2.64 -1.28 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_16.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_17">
+      <pose>2.8 -1.28 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_17.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_18">
+      <pose>2.0 -1.12 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_18.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_19">
+      <pose>2.16 -1.12 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_19.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_20">
+      <pose>2.32 -1.12 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_20.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_21">
+      <pose>2.48 -1.12 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_21.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_22">
+      <pose>2.64 -1.12 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_22.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_23">
+      <pose>2.8 -1.12 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_23.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_24">
+      <pose>2.0 -0.96 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_24.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_25">
+      <pose>2.16 -0.96 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_25.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_26">
+      <pose>2.32 -0.96 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_26.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_27">
+      <pose>2.48 -0.96 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_27.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_28">
+      <pose>2.64 -0.96 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_28.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_29">
+      <pose>2.8 -0.96 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_29.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_30">
+      <pose>2.0 -0.8 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_30.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_31">
+      <pose>2.16 -0.8 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_31.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_32">
+      <pose>2.32 -0.8 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_32.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_33">
+      <pose>2.48 -0.8 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_33.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_34">
+      <pose>2.64 -0.8 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_34.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="cube_35">
+      <pose>2.8 -0.8 0.04 0 0 0</pose>
+      <link name="link">
+        <gravity>0</gravity>
+        <inertial><mass>0.2</mass>
+          <inertia><ixx>2e-4</ixx><iyy>2e-4</iyy><izz>2e-4</izz>
+                   <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia></inertial>
+        <visual name="body">
+          <geometry><box><size>0.08 0.08 0.08</size></box></geometry>
+          <material><diffuse>0.85 0.35 0.1 1</diffuse></material>
+        </visual>
+        <visual name="label">
+          <pose>0 0 0.0405 0 0 0</pose>
+          <geometry><box><size>0.062 0.062 0.001</size></box></geometry>
+          <material>
+            <ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse>
+            <pbr><metal>
+              <albedo_map>/home/cxt13/openplc_ros2_cell_ws/src/pick_place_cell_gazebo/models/parcel_labels/materials/textures/label_35.png</albedo_map>
+              <metalness>0.0</metalness><roughness>1.0</roughness>
+            </metal></pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <model name="pallet_A">
+      <static>true</static>
+      <pose>0.58 0.12 0 0 0 0</pose>
+      <link name="link">
+        <collision name="c">
+          <pose>0 0 0.18 0 0 0</pose>
+          <geometry><box><size>0.26 0.26 0.36</size></box></geometry>
+        </collision>
+        <visual name="body">
+          <pose>0 0 0.17 0 0 0</pose>
+          <geometry><box><size>0.24 0.24 0.34</size></box></geometry>
+          <material><diffuse>0.35 0.35 0.38 1</diffuse></material>
+        </visual>
+        <visual name="top">
+          <pose>0 0 0.37 0 0 0</pose>
+          <geometry><box><size>0.28 0.28 0.03</size></box></geometry>
+          <material><diffuse>0.15 0.65 0.25 1</diffuse>
+            <ambient>0.15 0.65 0.25 1</ambient></material>
+        </visual>
+      </link>
+    </model>
+    <model name="pallet_B">
+      <static>true</static>
+      <pose>0.33 0.45 0 0 0 0</pose>
+      <link name="link">
+        <collision name="c">
+          <pose>0 0 0.18 0 0 0</pose>
+          <geometry><box><size>0.26 0.26 0.36</size></box></geometry>
+        </collision>
+        <visual name="body">
+          <pose>0 0 0.17 0 0 0</pose>
+          <geometry><box><size>0.24 0.24 0.34</size></box></geometry>
+          <material><diffuse>0.35 0.35 0.38 1</diffuse></material>
+        </visual>
+        <visual name="top">
+          <pose>0 0 0.37 0 0 0</pose>
+          <geometry><box><size>0.28 0.28 0.03</size></box></geometry>
+          <material><diffuse>0.15 0.35 0.80 1</diffuse>
+            <ambient>0.15 0.35 0.80 1</ambient></material>
+        </visual>
+      </link>
+    </model>
+    <model name="pallet_C">
+      <static>true</static>
+      <pose>0.0 0.52 0 0 0 0</pose>
+      <link name="link">
+        <collision name="c">
+          <pose>0 0 0.18 0 0 0</pose>
+          <geometry><box><size>0.26 0.26 0.36</size></box></geometry>
+        </collision>
+        <visual name="body">
+          <pose>0 0 0.17 0 0 0</pose>
+          <geometry><box><size>0.24 0.24 0.34</size></box></geometry>
+          <material><diffuse>0.35 0.35 0.38 1</diffuse></material>
+        </visual>
+        <visual name="top">
+          <pose>0 0 0.37 0 0 0</pose>
+          <geometry><box><size>0.28 0.28 0.03</size></box></geometry>
+          <material><diffuse>0.95 0.55 0.10 1</diffuse>
+            <ambient>0.95 0.55 0.10 1</ambient></material>
+        </visual>
+      </link>
+    </model>
+    <model name="reject_bin">
+      <static>true</static>
+      <pose>-0.3 0.4 0 0 0 0</pose>
+      <link name="link">
+        <collision name="c">
+          <pose>0 0 0.18 0 0 0</pose>
+          <geometry><box><size>0.26 0.26 0.36</size></box></geometry>
+        </collision>
+        <visual name="body">
+          <pose>0 0 0.17 0 0 0</pose>
+          <geometry><box><size>0.24 0.24 0.34</size></box></geometry>
+          <material><diffuse>0.35 0.35 0.38 1</diffuse></material>
+        </visual>
+        <visual name="top">
+          <pose>0 0 0.37 0 0 0</pose>
+          <geometry><box><size>0.28 0.28 0.03</size></box></geometry>
+          <material><diffuse>0.75 0.12 0.12 1</diffuse>
+            <ambient>0.75 0.12 0.12 1</ambient></material>
+        </visual>
+      </link>
+    </model>
+    <!-- Camera stand: base, post, boom reaching over the pick station -->
+    <model name="camera_stand">
+      <static>true</static>
+      <pose>0.95 -0.2 0 0 0 0</pose>
+      <link name="link">
+        <visual name="base">
+          <pose>0 0 0.02 0 0 0</pose>
+          <geometry><cylinder><radius>0.10</radius><length>0.04</length></cylinder></geometry>
+          <material><diffuse>0.22 0.22 0.25 1</diffuse></material>
+        </visual>
+        <visual name="post">
+          <pose>0 0 0.500 0 0 0</pose>
+          <geometry><cylinder><radius>0.024</radius><length>1.000</length></cylinder></geometry>
+          <material><diffuse>0.45 0.45 0.48 1</diffuse></material>
+        </visual>
+        <visual name="boom">
+          <pose>-0.250 0 1.000 0 1.5708 0</pose>
+          <geometry><cylinder><radius>0.020</radius><length>0.500</length></cylinder></geometry>
+          <material><diffuse>0.45 0.45 0.48 1</diffuse></material>
+        </visual>
+        <visual name="gusset">
+          <pose>-0.06 0 0.940 0 0.7854 0</pose>
+          <geometry><box><size>0.14 0.02 0.02</size></box></geometry>
+          <material><diffuse>0.40 0.40 0.43 1</diffuse></material>
+        </visual>
+        <collision name="c">
+          <pose>0 0 0.500 0 0 0</pose>
+          <geometry><cylinder><radius>0.03</radius><length>1.000</length></cylinder></geometry>
+        </collision>
+      </link>
+    </model>
+    <!-- Eye-to-hand camera: body, lens barrel, hood, mounting bracket -->
+    <model name="label_camera">
+      <static>true</static>
+      <pose>0.45 -0.2 1.0 0 1.5708 0</pose>
+      <link name="link">
+        <!-- bracket joining the camera up to the boom (boom is at world +X) -->
+        <visual name="bracket">
+          <pose>-0.045 0 0.055 0 0 0</pose>
+          <geometry><box><size>0.03 0.04 0.09</size></box></geometry>
+          <material><diffuse>0.35 0.35 0.38 1</diffuse></material>
+        </visual>
+        <!-- main body -->
+        <visual name="body">
+          <pose>-0.02 0 0 0 0 0</pose>
+          <geometry><box><size>0.09 0.065 0.065</size></box></geometry>
+          <material><diffuse>0.10 0.10 0.12 1</diffuse></material>
+        </visual>
+        <!-- lens barrel pointing along local +X (world -Z = down) -->
+        <visual name="lens_barrel">
+          <pose>0.035 0 0 0 1.5708 0</pose>
+          <geometry><cylinder><radius>0.022</radius><length>0.045</length></cylinder></geometry>
+          <material><diffuse>0.16 0.16 0.18 1</diffuse></material>
+        </visual>
+        <!-- glass element -->
+        <visual name="lens_glass">
+          <pose>0.059 0 0 0 1.5708 0</pose>
+          <geometry><cylinder><radius>0.016</radius><length>0.004</length></cylinder></geometry>
+          <material><diffuse>0.05 0.10 0.30 1</diffuse>
+            <specular>0.8 0.9 1.0 1</specular></material>
+        </visual>
+        <!-- lens hood -->
+        <visual name="hood">
+          <pose>0.068 0 0 0 1.5708 0</pose>
+          <geometry><cylinder><radius>0.027</radius><length>0.012</length></cylinder></geometry>
+          <material><diffuse>0.08 0.08 0.09 1</diffuse></material>
+        </visual>
+        <!-- small status LED -->
+        <visual name="led">
+          <pose>-0.02 0.028 0.028 0 0 0</pose>
+          <geometry><sphere><radius>0.005</radius></sphere></geometry>
+          <material><diffuse>0.1 0.9 0.2 1</diffuse>
+            <emissive>0.1 0.9 0.2 1</emissive></material>
+        </visual>
+        <sensor name="cam" type="camera">
+          <camera>
+            <horizontal_fov>1.1</horizontal_fov>
+            <image><width>640</width><height>480</height><format>R8G8B8</format></image>
+            <clip><near>0.1</near><far>5.0</far></clip>
+          </camera>
+          <always_on>1</always_on>
+          <update_rate>15</update_rate>
+          <topic>/cell/camera/image</topic>
+        </sensor>
+      </link>
+    </model>
+  </world>
+</sdf>

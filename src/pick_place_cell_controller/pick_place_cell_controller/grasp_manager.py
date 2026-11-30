@@ -1,27 +1,18 @@
 #!/usr/bin/env python3
-"""
-grasp_manager.py -- TF-synchronised parcel attachment for the UR5e cell.
+"""Vacuum-gripper simulation using the existing TF/set_pose parcel follower.
 
-The old implementation moved the parcel along a second scripted trajectory
-whose durations were chosen to match the arm.  That works approximately, but
-small controller/physics delays make the box appear to lead or lag the gripper.
-
-This version uses the robot's ACTUAL tool0 TF while the parcel is carried:
-
-  PICK      -> latch the destination, but leave the parcel on the belt
-  LIFT      -> PICK has completed; attach parcel to tool0
-  PLACE_AT  -> parcel keeps following tool0 continuously
-  PRE_PICK  -> PLACE_AT has completed; snap to pallet slot and release
-
-The PLC / Modbus handshake is unchanged.  The parcel pose is updated at 50 Hz
-from the robot state publisher, so it follows real arm motion rather than a
-separate timer.
+Vacuum ON from gazebo_robot after PICK succeeds -> proximity-check cup against
+nominal pick location -> latch relative tool pose -> publish attached=True.
+Vacuum OFF after PLACE_AT succeeds -> queue parcel pose to pallet slot ->
+publish attached=False only after Gazebo acknowledges release placement.
+This models grasp state and visual attachment, not pressure or contact physics.
 """
 import math
+import time
 
 import rclpy
 from rclpy.node import Node
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 from geometry_msgs.msg import Pose
 from ros_gz_interfaces.srv import SetEntityPose
 from ros_gz_interfaces.msg import Entity
@@ -40,6 +31,7 @@ SET_POSE_SRV = "/world/cell_world/set_pose"
 ROBOT_SPAWN_XYZ = (0.0, 0.0, 0.40)
 TOOL_FRAME = "tool0"
 BASE_FRAME = "base_link"
+CUP_TOOL_OFFSET_Z = 0.12  # same tool extension as current baked poses
 
 
 def _q_normalize(q):
@@ -84,7 +76,13 @@ class GraspManager(Node):
 
         self.last_status = None
         self.holding = False
-        self.attach_pending = False
+        self.vacuum_enabled = False
+        self.vacuum_attached = False
+        self.release_pending = False
+        self.release_target = None
+        self.grasp_part = None
+        self.current_pose_is_release = False
+        self.last_grasp_warning = 0.0
         self.grasp_offset_tool = (0.0, 0.0, 0.0)
         self.orientation_offset = (0.0, 0.0, 0.0, 1.0)
         self.tf_warned = False
@@ -95,6 +93,14 @@ class GraspManager(Node):
         self.pose_request_in_flight = False
         self.queued_pose = None
 
+        self.declare_parameter("cup_offset_z", CUP_TOOL_OFFSET_Z)
+        self.declare_parameter("vacuum_xy_tolerance", 0.09)
+        self.declare_parameter("vacuum_z_tolerance", 0.12)
+        self.vacuum_attached_pub = self.create_publisher(
+            Bool, "/cell/vacuum_attached", 10)
+        self.create_subscription(
+            Bool, "/cell/vacuum_enable", self.on_vacuum_enable, 10)
+
         self.cli = self.create_client(SetEntityPose, SET_POSE_SRV)
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
@@ -104,11 +110,14 @@ class GraspManager(Node):
         self.create_subscription(String, "/cell/sort_decision", self.on_sort_decision, 10)
         self.create_subscription(String, "/cell/robot_status", self.on_status, 10)
         self.create_timer(TICK, self.update)
+        self.create_timer(0.1, self.publish_vacuum_state)
 
         self.get_logger().info(
-            "Grasp manager ready | TF-synchronised tool0 attachment at 50 Hz")
+            "Vacuum manager ready | tool0 attachment at 50 Hz | "
+            "waiting for /cell/vacuum_enable")
 
     def on_active(self, msg):
+        # Do not allow the feeder to change the carried/releasing entity name.
         self.active_part = msg.data
 
     def on_dest(self, msg):
@@ -172,64 +181,93 @@ class GraspManager(Node):
         # the wrist orientation changes during the path.
         parcel_q_world = (0.0, 0.0, 0.0, 1.0)
         self.orientation_offset = _q_multiply(inv_tool_q, parcel_q_world)
-        self.attach_pending = False
 
         self.get_logger().info(
-            f"Attached {self.active_part} to tool0 | "
+            f"Attached {self.grasp_part} to tool0 | "
             f"offset=({self.grasp_offset_tool[0]:.3f}, "
             f"{self.grasp_offset_tool[1]:.3f}, "
             f"{self.grasp_offset_tool[2]:.3f})")
         return True
+
+    def publish_vacuum_state(self):
+        # Heartbeat ensures a late-joining robot node can discover the state.
+        self.vacuum_attached_pub.publish(Bool(data=self.vacuum_attached))
+
+    def on_vacuum_enable(self, msg):
+        enabled = bool(msg.data)
+        if enabled != self.vacuum_enabled:
+            self.vacuum_enabled = enabled
+            self.get_logger().info(f"Vacuum {'ON' if enabled else 'OFF'}")
+            if not enabled and self.vacuum_attached:
+                self.begin_release()
+        if enabled and not self.vacuum_attached and not self.release_pending:
+            self.maybe_attach()
+
+    def maybe_attach(self):
+        if not self.vacuum_enabled or self.vacuum_attached:
+            return
+        # Commands are accepted only at PICK, which remains current until
+        # the robot confirms vacuum attachment and starts its LIFT move.
+        if self.last_status != "PICK":
+            return
+        tool = self.tool_pose_world()
+        if tool is None:
+            return
+        tool_pos, tool_q = tool
+        offset = float(self.get_parameter("cup_offset_z").value)
+        cup_delta = _q_rotate(tool_q, (0.0, 0.0, offset))
+        cup_pos = tuple(a + b for a, b in zip(tool_pos, cup_delta))
+        dx = cup_pos[0] - PICK_XY[0]
+        dy = cup_pos[1] - PICK_XY[1]
+        dz = cup_pos[2] - Z_BELT
+        xy_tol = float(self.get_parameter("vacuum_xy_tolerance").value)
+        z_tol = float(self.get_parameter("vacuum_z_tolerance").value)
+        if math.hypot(dx, dy) > xy_tol or abs(dz) > z_tol:
+            now = time.monotonic()
+            if now - self.last_grasp_warning > 1.0:
+                self.last_grasp_warning = now
+                self.get_logger().warn(
+                    f"Vacuum did not seal: cup vs nominal parcel "
+                    f"dx={dx:+.3f}, dy={dy:+.3f}, dz={dz:+.3f} m "
+                    f"(tol XY={xy_tol:.3f}, Z={z_tol:.3f})")
+            return
+        self.grasp_part = self.active_part
+        if not self.capture_grasp_transform():
+            return
+        self.vacuum_attached = True
+        self.holding = True
+        self.publish_vacuum_state()
+
+    def begin_release(self):
+        # Keep the parcel name frozen until the Gazebo release is confirmed.
+        x, y, z = self.slot_for_cycle()
+        self.holding = False
+        self.release_pending = True
+        self.release_target = (x, y, z, (0.0, 0.0, 0.0, 1.0))
+        self.queue_pose(x, y, z, self.release_target[3], part=self.grasp_part)
+        self.get_logger().info(
+            f"Releasing {self.grasp_part} toward {self.cycle_dest} slot "
+            f"({x:.2f}, {y:.2f}, {z:.2f})")
 
     def on_status(self, msg):
         s = msg.data
         if s == self.last_status:
             return
         self.last_status = s
-
-        if s.startswith("PICK"):
-            # Robot has just STARTED the pick move.  Freeze routing now, but do
-            # not attach yet; the parcel must remain on the belt until PICK
-            # trajectory completion.
+        if s == "PICK":
             self.cycle_dest = self.destination
-            self.holding = False
-            self.attach_pending = False
             self.get_logger().info(
-                f"Pick started: {self.active_part} -> station {self.cycle_dest}")
-
-        elif s.startswith("LIFT"):
-            # LIFT status is emitted only after PICK's trajectory result is
-            # successful.  This is the physical grasp event.
-            self.holding = True
-            self.attach_pending = True
-            self.capture_grasp_transform()
-
-        elif s.startswith("PLACE_AT") and self.holding:
-            # Nothing to script: the parcel is already rigidly following
-            # tool0.  This log is useful when checking cycle timing.
+                f"Pick started: {self.active_part} -> {self.cycle_dest}")
+        elif s == "LIFT":
+            self.get_logger().info(f"Lifting {self.grasp_part}")
+        elif s == "PLACE_AT":
             self.get_logger().info(
-                f"Carrying {self.active_part} to {self.cycle_dest}")
-
-        elif s.startswith("PRE_PICK") and (self.holding or self.attach_pending):
-            # PRE_PICK is emitted only after PLACE_AT has completed.  Release
-            # exactly now, snap to the next pallet slot, and let the arm return.
-            x, y, z = self.slot_for_cycle()
-            self.holding = False
-            self.attach_pending = False
-            self.queue_pose(x, y, z, (0.0, 0.0, 0.0, 1.0))
-            self.counts[self.cycle_dest] += 1
-            self.get_logger().info(
-                f"Released {self.active_part} on {self.cycle_dest} at "
-                f"({x:.2f}, {y:.2f}, {z:.2f}) | "
-                f"A={self.counts['A']} B={self.counts['B']} "
-                f"C={self.counts['C']} R={self.counts['REJECT']}")
+                f"Carrying {self.grasp_part} to {self.cycle_dest}")
 
     def update(self):
+        if self.vacuum_enabled and not self.vacuum_attached:
+            self.maybe_attach()
         if self.holding:
-            if self.attach_pending and not self.capture_grasp_transform():
-                self.pump_pose_request()
-                return
-
             tool = self.tool_pose_world()
             if tool is not None:
                 tool_pos, tool_q = tool
@@ -241,14 +279,14 @@ class GraspManager(Node):
                 )
                 parcel_q = _q_normalize(
                     _q_multiply(tool_q, self.orientation_offset))
-                self.queue_pose(*parcel_pos, parcel_q)
-
+                self.queue_pose(*parcel_pos, parcel_q, part=self.grasp_part)
         self.pump_pose_request()
 
-    def queue_pose(self, x, y, z, q):
-        """Keep only the newest desired pose."""
+    def queue_pose(self, x, y, z, q, part=None):
+        """Keep only newest desired pose, preserving carried parcel identity."""
+        entity_name = part if part is not None else self.active_part
         self.queued_pose = (
-            self.active_part, float(x), float(y), float(z), tuple(q))
+            entity_name, float(x), float(y), float(z), tuple(q))
 
     def pump_pose_request(self):
         if self.pose_request_in_flight or self.queued_pose is None:
@@ -274,18 +312,39 @@ class GraspManager(Node):
         p.orientation.w = q[3]
         req.pose = p
 
+        self.current_pose_is_release = (
+            self.release_pending and entity_name == self.grasp_part
+            and self.release_target is not None
+            and (x, y, z, q) == self.release_target)
         self.pose_request_in_flight = True
         future = self.cli.call_async(req)
         future.add_done_callback(self.pose_response)
 
     def pose_response(self, future):
         self.pose_request_in_flight = False
+        was_release = self.current_pose_is_release
+        self.current_pose_is_release = False
         try:
             result = future.result()
             if not result.success:
                 self.get_logger().warn("Gazebo rejected parcel pose update")
+                if was_release and self.release_pending:
+                    self.queue_pose(*self.release_target, part=self.grasp_part)
+                return
+            if was_release and self.release_pending:
+                self.release_pending = False
+                self.release_target = None
+                self.vacuum_attached = False
+                self.counts[self.cycle_dest] += 1
+                self.publish_vacuum_state()
+                self.get_logger().info(
+                    f"Released {self.grasp_part} onto {self.cycle_dest} | "
+                    f"A={self.counts['A']} B={self.counts['B']} "
+                    f"C={self.counts['C']} R={self.counts['REJECT']}")
         except Exception as exc:
             self.get_logger().error(f"SetEntityPose failed: {exc}")
+            if was_release and self.release_pending:
+                self.queue_pose(*self.release_target, part=self.grasp_part)
 
 
 def main(args=None):

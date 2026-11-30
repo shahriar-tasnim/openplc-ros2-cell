@@ -2,7 +2,7 @@
 
 _Last updated: 2026-09-04_
 
-Target: IEEE ICREST'27, submission 2026-09-30.
+
 Architecture: **PLC decides, ROS executes**, bridged over Modbus TCP (`127.0.0.1:1502`).
 Custom 6-DOF arm, IK poses baked in (no runtime ikpy).
 

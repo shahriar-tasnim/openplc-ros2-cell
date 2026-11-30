@@ -60,6 +60,13 @@ class Sorter(Node):
         self.part_arrived_at = None
         self.current_decision = None
 
+        # [experiment kit] perception parameters (defaults = original behaviour)
+        self.declare_parameter('confirm_frames', 2)        # consecutive matching detections
+        self.declare_parameter('vision_timeout', 1.0)      # s before the fallback decision
+        self.declare_parameter('gate_on_active_id', True)  # False = camera alone decides
+        self.declare_parameter('fallback', 'active_id')    # 'active_id' or 'reject'
+        self.declare_parameter('sim_clock_timers', False)  # timeout on node clock
+
         self.dest_pub = self.create_publisher(String, "/cell/destination", 10)
         self.decision_pub = self.create_publisher(String, "/cell/sort_decision", 10)
         self.create_subscription(String, "/cell/detected_label", self.on_label, 10)
@@ -72,6 +79,11 @@ class Sorter(Node):
         self.get_logger().info(
             "Sorter ready | ID-based A/B/C/DEFECT | "
             f"defect IDs={sorted(DEFECT_IDS)}")
+
+    def _now(self):
+        if bool(self.get_parameter('sim_clock_timers').value):
+            return self.get_clock().now().nanoseconds * 1e-9
+        return time.monotonic()
 
     def on_active(self, msg):
         # In simulation cube_N and ArUco ID N are intentionally paired.
@@ -90,7 +102,7 @@ class Sorter(Node):
             self.decision_made = False
             self.locked = None
             self.current_decision = None
-            self.part_arrived_at = time.monotonic()
+            self.part_arrived_at = self._now()
             self.get_logger().info(
                 f"New parcel at pick; waiting for ArUco ID "
                 f"(expected={self.active_label})")
@@ -120,7 +132,8 @@ class Sorter(Node):
         # Because the feeder tells us which unique simulated parcel is active,
         # ignore other visible labels (magazine/placed parcels) and wait for
         # the ArUco ID belonging to the parcel at the pick station.
-        if self.active_label is not None and lid != self.active_label:
+        if (bool(self.get_parameter('gate_on_active_id').value)
+                and self.active_label is not None and lid != self.active_label):
             return
 
         # Require the same marker twice in succession.
@@ -129,18 +142,20 @@ class Sorter(Node):
         else:
             self.pending_label = lid
             self.pending_hits = 1
-        if self.pending_hits < 2:
+        if self.pending_hits < max(1, int(self.get_parameter('confirm_frames').value)):
             return
 
-        self.commit_decision(lid, source=f"vision px={px:.0f} py={py:.0f}")
+        self.commit_decision(lid, source=f"vision px={px:.0f} py={py:.0f}", kind="vision")
 
-    def commit_decision(self, lid, source):
+    def commit_decision(self, lid, source, kind="vision"):
         if self.decision_made:
             return
         self.candidate = lid
         self.decision_made = True
         dest = route(lid)
-        self.current_decision = f"label={lid} dest={dest}"
+        # [experiment kit] src= token lets the bag extractor see the decision source;
+        # the robot node and grasp manager only read label= and dest=.
+        self.current_decision = f"label={lid} dest={dest} src={kind}"
         self.dest_pub.publish(String(data=dest))
         self.decision_pub.publish(String(data=self.current_decision))
         cls = "DEFECT" if dest == "REJECT" else dest
@@ -155,11 +170,19 @@ class Sorter(Node):
         if (not self.part_at_pick or self.decision_made or
                 self.part_arrived_at is None or self.active_label is None):
             return
-        if time.monotonic() - self.part_arrived_at >= 1.0:
-            self.get_logger().warn(
-                f"No ArUco confirmation within 1.0 s; "
-                f"using active parcel ID {self.active_label}")
-            self.commit_decision(self.active_label, source="active-part fallback")
+        timeout = float(self.get_parameter('vision_timeout').value)
+        if self._now() - self.part_arrived_at >= timeout:
+            if str(self.get_parameter('fallback').value) == 'reject':
+                # -1 is outside 0..35, so route() sends the parcel to REJECT
+                self.get_logger().warn(
+                    f"No ArUco confirmation within {timeout:.2f} s; routing to REJECT")
+                self.commit_decision(-1, source="timeout -> reject", kind="fallback")
+            else:
+                self.get_logger().warn(
+                    f"No ArUco confirmation within {timeout:.2f} s; "
+                    f"using active parcel ID {self.active_label}")
+                self.commit_decision(self.active_label, source="active-part fallback",
+                                     kind="fallback")
 
     def on_busy(self, msg):
         if msg.data and not self.prev_busy:

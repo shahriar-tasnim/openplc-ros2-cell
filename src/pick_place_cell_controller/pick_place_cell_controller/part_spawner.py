@@ -11,6 +11,8 @@ Advances only after a complete robot cycle (busy -> done), so it cannot
 race ahead of the cell.
 """
 import random
+import time
+
 import rclpy
 from rclpy.node import Node
 from std_msgs.msg import Bool, String
@@ -28,13 +30,29 @@ DEFECT_IDS = {3, 9, 17, 22, 28, 34}
 class PartSpawner(Node):
     def __init__(self):
         super().__init__("part_spawner")
+        # [experiment kit] seed >= 0 gives a repeatable parcel order (-1 = random)
+        self.declare_parameter("seed", -1)
+        seed = int(self.get_parameter("seed").value)
         self.order = list(range(NUM_PARCELS))
         if SHUFFLE:
-            random.Random(SEED).shuffle(self.order)
+            random.Random(None if seed < 0 else seed).shuffle(self.order)
         self.idx = -1              # position in the shuffled order
         self.saw_busy = False
         self.prev_done = False
         self.started = False
+
+        # [experiment kit] feed the first parcel only once the nodes that need /cell/active_part
+        # (conveyor, sorter, grasp manager) are connected: a message published before a
+        # subscriber is discovered is lost, and a conveyor that missed it never moves the parcel.
+        self.declare_parameter("wait_for_nodes", ["conveyor_node", "sorter", "grasp_manager"])
+        self.declare_parameter("min_subscribers", 3)       # used only if the node names cannot be read
+        self.declare_parameter("settle_s", 1.5)
+        self.declare_parameter("max_wait_s", 30.0)
+        self.min_subs = int(self.get_parameter("min_subscribers").value)
+        self.wait_nodes = set(self.get_parameter("wait_for_nodes").value)
+        self.settle_s = float(self.get_parameter("settle_s").value)
+        self.max_wait_s = float(self.get_parameter("max_wait_s").value)
+        self.t_start, self.ready_since, self.last_wait_log = time.monotonic(), None, 0.0
 
         self.cli = self.create_client(SetEntityPose, "/world/cell_world/set_pose")
         self.active_pub = self.create_publisher(String, "/cell/active_part", 10)
@@ -46,10 +64,36 @@ class PartSpawner(Node):
             f"{self.order[:8]}...")
 
     def startup(self):
-        if not self.started and self.cli.service_is_ready():
-            self.idx = 0
-            self.feed(self.order[self.idx])
-            self.started = True
+        if self.started:
+            return
+        now = time.monotonic()
+        service = self.cli.service_is_ready()
+        subs = self.active_pub.get_subscription_count()
+        try:                       # which nodes have discovered subscriptions on /cell/active_part
+            names = {i.node_name for i in self.get_subscriptions_info_by_topic("/cell/active_part")}
+            missing = sorted(self.wait_nodes - names)
+            connected = not missing
+        except Exception:
+            missing, connected = [], subs >= self.min_subs
+        if service and connected:
+            if self.ready_since is None:
+                self.ready_since = now
+            if now - self.ready_since < self.settle_s:      # let late subscribers (e.g. a recorder) match
+                return
+        elif now - self.t_start < self.max_wait_s or not service:
+            if now - self.last_wait_log > 5.0:
+                self.get_logger().info(
+                    f"Waiting before the first parcel: set_pose service "
+                    f"{'ready' if service else 'NOT ready'}, {subs} subscribers on /cell/active_part"
+                    + (f", still missing {', '.join(missing)}" if missing else ""))
+                self.last_wait_log = now
+            return
+        else:
+            self.get_logger().warn(f"/cell/active_part subscribers still missing after {self.max_wait_s:.0f} s "
+                                   f"({', '.join(missing) or f'{subs}/{self.min_subs}'}); feeding anyway")
+        self.idx = 0
+        self.feed(self.order[self.idx])
+        self.started = True
 
     def on_busy(self, msg):
         if msg.data:
